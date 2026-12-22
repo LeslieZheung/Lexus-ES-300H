@@ -6,7 +6,9 @@
 
 ## 直接看
 
-下載 [`dist/index.html`](dist/index.html)，用新版 Chrome、Edge 或 Safari 打開。不用安裝，也不用連網路。
+**線上操控：<https://lesliezheung.github.io/Lexus-ES-300H/>**（約 15 MB，第一次開啟要等一下）
+
+也可以下載 [`dist/index.html`](dist/index.html)，用新版 Chrome、Edge 或 Safari 打開。不用安裝，也不用連網路。
 
 | 操作 | 電腦 | 手機 |
 |---|---|---|
