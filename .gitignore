@@ -1,0 +1,14 @@
+node_modules/
+__pycache__/
+*.pyc
+*.blend1
+.claude/
+web/data*/
+dist/low.html
+/insp.sh
+/shot.sh
+/run.sh
+/sheet.py
+
+# 光影烘焙的中間檔
+/out/*.blend1
