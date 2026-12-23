@@ -43,7 +43,7 @@
 ./bake.sh web/data 56            # 烘焙光影（四核心電腦約需十幾分鐘）
 python web/prep.py web/data      # 壓縮貼圖
 cd web && npm install && npm run build
-npm test                         # 冒煙測試＋邊界測試，需要本機有 Edge 或 Chrome
+npm test                         # 冒煙、邊界、角度三種測試，需要本機有 Edge 或 Chrome
 ```
 
 ## 說明與聲明

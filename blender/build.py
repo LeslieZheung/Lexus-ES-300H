@@ -23,6 +23,7 @@ R = X.build(root, a[1] if len(a) > 1 else None)
 L = R['線']
 D.panels(R, P)
 D.shells(P, L)
+D.side_trim(P)
 D.under(P)
 D.front(P)
 D.rear(P)
@@ -58,6 +59,9 @@ for v, n, w in [(a_, b_, w) for v, n, w in R['縫'] for a_, b_ in runs(v, n)]:
             closed = np.linalg.norm(v[0] - v[-1]) < .002
             small = closed and np.ptp(v[:, 0]) < .3 and c[2] > .75 and c[1] > .85     # 門把外框跟著車門走
             seams.append(dict(ax=('左' if y > 0 else '右') + ('前門' if c[0] > -.1 else '後門') if small else '車身', w=w, p=q.round(5).tolist(), n=m.round(4).tolist()))
+v, n, w = X.fold_line()
+for s, y in (('左', 1), ('右', -1)):                              # 門板摺線的柔邊陰影，跟著前門走
+    seams.append(dict(ax=s + '前門', w=w.round(5).tolist(), soft=.62, p=(v * [1, y, 1]).round(5).tolist(), n=(n * [1, y, 1]).round(4).tolist()))
 json.dump(seams, open(os.path.splitext(os.path.abspath(a[0]))[0] + '_seam.json', 'w', encoding='utf-8'), ensure_ascii=False)
 bpy.context.view_layer.update()
 sc = bpy.context.scene

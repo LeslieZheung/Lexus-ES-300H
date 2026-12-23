@@ -1,5 +1,7 @@
 """ES 300h 車身三大曲面：側圍（車頭→車側→車尾一圈）、引擎蓋、車頂座艙與尾蓋。
 尺寸依 Lexus Taiwan 官網規格：長 5140、寬 1920、高 1555、軸距 2950 mm；輪廓點量自官網側視圖。"""
+import math
+
 import numpy as np
 
 from core import Curve, Patch, bspline_basis, sstep
@@ -70,6 +72,36 @@ def fin(Z, u):
     return h * k
 
 
+# 車門下緣黑飾條的中心線（側視圖量測，公尺）：頂端、前下轉角、後段折點、尾端
+TRIM_T, TRIM_C, TRIM_K, TRIM_E = (.908, .852), (.601, .447), (-.723, .433), (-1.009, .314)
+_cor = Curve([.25, .292, .367, .51, .62, .715, .80, .87], [.015, .015, .009, .012, .021, .032, .010, 0], .05)
+
+
+def _side(P, Q, X, Z):
+    """點到直線 PQ 的距離，門板那一側（上方、後方）為正"""
+    a, b = Q[0] - P[0], Q[1] - P[1]
+    n = math.hypot(a, b)
+    return (b * (X - P[0]) - a * (Z - P[1])) / n
+
+
+def crease_z(X):
+    """前門上緣的摺線：從黑飾條頂端往後微微上揚，到門把前方淡出"""
+    return .8512 + .095 * (.933 - X)
+
+
+def door_recess(X, Z):
+    """黑飾條圍起來的門板比前緣、下緣內凹：貼著飾條最深，往後上方漸漸回平；上緣是一條摺線"""
+    d1 = _side(TRIM_T, TRIM_C, X, Z)
+    d2 = np.maximum(_side(TRIM_C, TRIM_K, X, Z), _side(TRIM_K, TRIM_E, X, Z))
+    h = np.clip(.5 + .5 * (d2 - d1) / .035, 0, 1)
+    s = d2 * (1 - h) + d1 * h - .035 * h * (1 - h)
+    fade = 1 - sstep(.10, .72, d1) * sstep(.02, .42, d2)
+    q = crease_z(X) - Z                                            # 摺線以下的距離：上緣銳利，往下 2 公分多柔順接回門板
+    q = .5 * (q + np.sqrt(q * q + .0018 ** 2)) / .023
+    top = 1 - np.clip(1 - q, 0, 1) ** 2
+    return .015 * sstep(-.012, .012, s) * fade * top * sstep(-1.25, -.75, X)
+
+
 def bump(X, Y, Z, u):
     """額外的造型：輪拱外擴、後葉子板、尾部保桿階梯、尾燈下方的內凹（單位公尺，正值往外）"""
     side = sstep(.62, .82, Y)
@@ -83,8 +115,11 @@ def bump(X, Y, Z, u):
     d = d - .011 * sstep(4.70, 5.10, u) * (1 - sstep(5.25, 5.5, u)) * np.exp(-((Z - .80) / .075) ** 2)
     d = d + .010 * side * sstep(-1.95, -1.45, X) * (1 - sstep(.75, 1.25, X)) * ridge(Z - _cz(X), .10, .008)
     d = d + fin(Z, u)
-    # 門板下段內收
-    d = d - .007 * side * sstep(-1.05, -.75, X) * (1 - sstep(.75, 1.0, X)) * (1 - sstep(.400, .440, Z))
+    # 門板：黑飾條以上內凹、以下略收
+    d = d - side * door_recess(X, Z)
+    # 車頭轉角：官網正面照的外側邊比較靠外，肩線就在黑飾板上緣的高度
+    d = d + sstep(.50, .92, u) * (1 - sstep(.98, 1.42, u)) * np.maximum(_cor(np.clip(Z, .25, .87)), 0)
+    d = d - .003 * side * sstep(-1.05, -.75, X) * (1 - sstep(.75, 1.0, X)) * (1 - sstep(.400, .440, Z))
     # 車頭鼻尖下緣內收，做出開口上方的突出線
     d = d - .012 * (1 - sstep(.45, .75, Y)) * (X > 1.8) * (1 - sstep(.640, .672, Z)) * sstep(.52, .60, Z)
     return d

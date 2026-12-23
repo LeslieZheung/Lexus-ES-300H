@@ -18,6 +18,10 @@ for (const g of meta.groups) {
 T.check('資料區段都在檔案範圍內', !rng, rng); T.check('三角形索引都有效', !idx, idx); T.check('法線長度正確', !nm, nm)
 T.check('漆面幾乎沒有全黑的點', dark / dup < .03, (dark / dup * 100).toFixed(1) + '%')
 T.check('11 個活動部位都有轉軸', Object.keys(meta.pivots).length === 11)
+// 車庫各面要朝向室內，朝外的面在網頁裡會整片消失
+const face = (mat, axis) => { const g = meta.groups.find(g => g.ax === '車庫' && g.mat === mat), N = new (g.hn ? Int16Array : Int8Array)(ab, g.nr, g.n * 4); let s = 0; for (let i = 0; i < g.n; i++) s += N[i * 4 + axis]; return s / g.n / (g.hn ? 32767 : 127) }
+T.check('鐵捲門朝向車庫內', face('鐵捲門', 0) > .5, face('鐵捲門', 0)); T.check('天花板朝下、地坪朝上', face('天花板', 2) < -.5 && face('地坪', 2) > .5)
+T.check('門板摺線左右各一條', ['左前門', '右前門'].every(d => meta.seams.filter(s => s.soft && s.ax === d && s.w.length === s.p.length && s.w[0] > s.w.at(-1)).length === 1))
 T.check('左右車門零件對稱', Math.abs(meta.groups.filter(g => g.ax === '左前門').reduce((a, g) => a + g.c, 0) / meta.groups.filter(g => g.ax === '右前門').reduce((a, g) => a + g.c, 0) - 1) < .02)
 T.check('單一檔案小於 25 MB', html.length < 25e6, html.length); T.check('沒有連到外部的資源', !/<(script|link|img)[^>]+(src|href)=["']https?:/.test(html))
 

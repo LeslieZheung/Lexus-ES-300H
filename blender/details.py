@@ -82,12 +82,14 @@ def pivots(root):
 
 def panels(R, P):
     """曲面板件 → 物件。車門左右分開，其餘左右合併"""
-    M = {'漆面': ('漆面', 0, .014), '下飾': ('霧黑', -.004, .02), '立燈': ('亮黑', -.0025, .014), '黑飾板': ('亮黑', -.006, .02), '網格底': ('亮黑', -.024, .004), '尾燈亮線': ('鍍鉻', -.0015, .004),
-         '雨刷底': ('霧黑', -.004, .012), '黑頂': ('亮黑', -.0004, .012), '後擋飾板': ('亮黑', -.004, .008), '飾條': ('亮黑', -.0015, .006),
-         '飾條線': ('亮黑', -.0065, .004), '前黑飾': ('亮黑', -.006, .02), '側導風': ('霧黑', -.030, .004), '窗框': ('亮黑', -.0012, .010)}
+    M = {'漆面': ('漆面', 0, .014), '下飾': ('霧黑', -.004, .02), '立燈': ('亮黑', -.0025, .014), '黑飾板': ('亮黑', -.006, .02), '網格底': ('亮黑', -.0125, .028),
+         '雨刷底': ('霧黑', -.004, .012), '黑頂': ('亮黑', -.0004, .012), '後擋飾板': ('亮黑', -.004, .008), 
+         '前黑飾': ('亮黑', -.006, .02), '側導風': ('亮黑', -.0135, .004), '窗框': ('亮黑', -.0012, .010)}
     for key, patch in (('側', X.BELT), ('蓋', X.HOOD), ('頂', X.GREEN)):
         for (z, n), pc in R[key].items():
             jobs = []
+            if n == '飾條':
+                continue                                          # 黑飾條另外做成有稜線的立體件（side_trim）
             if n in M:
                 jobs = [(n, *M[n], None)]
             elif n in GLASS:
@@ -98,7 +100,7 @@ def panels(R, P):
                 jobs = [('頭燈罩', '燈罩', -.002, .003, None)]
                 jobs += [{'頭燈': ('頭燈底', '亮黑', -.032, 0, None), '日行燈': ('日行燈', '日行燈', -.017, .012, None), '方向燈': ('方向燈', '方向燈', -.020, .010, None)}[n]]
             elif n == '燈室':
-                jobs = [('燈室罩', '燈罩', -.007, .003, None), ('燈室底', '霧黑', -.055, 0, None)]
+                jobs = [('燈室底', '亮黑', -.046, 0, None)]
             elif n in ('立燈紅', '立燈腳'):
                 jobs = [('立燈罩', '燈罩', -.002, .003, None), ('立尾燈', '立尾燈', -.011, .008, None) if n == '立燈紅' else ('立燈腳', '燻銀', -.015, .012, None)]
             elif n in ('尾燈', '尾燈紅', '尾燈黃'):
@@ -113,6 +115,28 @@ def panels(R, P):
                 else:
                     par = P['天窗'] if n == '天窗' else P[z]
                     obj(f'{z}_{nm}_{key}', q.both(), m, par)
+
+
+def side_trim(P):
+    """車側黑飾條（照實車）：前緣、下緣是漆面薄邊，黑面從薄邊內側往外升到稜線，再斜落到內凹的門板"""
+    for z, qo, qi, sr in X.trim_pieces():
+        A, B = X.BELT.f(qo), X.BELT.f(qi)
+        na = X.BELT.normal(X.BELT.clip(qo))
+        t = np.gradient((A + B) / 2, axis=0)
+        n = np.cross(t, B - A)                                     # 垂直於飾條的平均朝外方向
+        n /= np.linalg.norm(n, axis=1)[:, None]
+        n *= np.sign((n * na).sum(1))[:, None]
+        w = np.linalg.norm(B - A, axis=1)
+        R = []
+        for i in range(len(A)):
+            r = sr[i]
+            dep = max(0., float((A[i] - B[i]) @ na[i]))
+            hr = dep * r - .0015
+            prof = [(-.05, -.0130), (-.03, -.0066), (.06, -.0050), (r * .55, -.0050 + (hr + .0050) * .60), (r - .09, hr - .0010), (r - .025, hr), (r + .035, hr - .0003),
+                    (r + .10, hr * .80 - .0012), ((1 + r) / 2 + .04, hr * .42 - .0016), (.97, -.0020), (1.03, -.0050), (1.05, -.0130)]
+            R.append([tuple(A[i] + (B[i] - A[i]) * s_ + n[i] * h) for s_, h in prof])
+        o = loft(f'左{z}_飾條', R, '亮黑', cap=True, parent=P['車身'] if z == '車身' else P['左' + z], angle=24)
+        mirror(o, f'右{z}_飾條', P['車身'] if z == '車身' else P['右' + z])
 
 
 def rail_box(patch, poly, off, step=.05, flipn=False, hole=()):
@@ -205,17 +229,27 @@ def front(P):
     for i, y in enumerate(np.linspace(-.385, .385, 8)):
         x0 = fx(y, .655, .022)
         box(f'上開口隔板{i}', (x0 - .02, y, .655), (.03, .003, .05), '霧黑', .0005, parent=root)
-    # 兩側菱形格紋（照實車）：外排與保桿同色相連，中排、內排逐漸變小；都是實心、邊緣倒角的菱形
-    dia = [(147.4, 425.9, .0365, .0142), (137.9, 442.1, .0365, .0142), (127.8, 458.5, .0365, .0142), (118.0, 474.4, .0345, .0128),
-           (161.4, 435.3, .0240, .0128), (151.9, 451.3, .0240, .0128), (142.5, 467.0, .0240, .0128),
-           (178.4, 427.2, .0186, .0104), (168.0, 444.7, .0186, .0104), (158.0, 460.8, .0186, .0104), (147.7, 475.6, .0180, .0092)]
-    for i, (px, py, w, h) in enumerate(dia):
-        outer = i < 4
-        q = X.bf([(px, py)])
-        c, n = X.BELT.f(q)[0], X.BELT.normal(q)[0]
-        M = frame(Vector(c) + Vector(n) * (-.0074 if outer else -.0125), (-n[1], n[0], 0), n)
-        pl = rounded([(-w, 0), (0, h), (w, 0), (0, -h)], .0022, True, 4)
-        o = prism(f'菱形格紋{i}左', pl, 0, .0092 if outer else .0125, '漆面', 'xy', .0015 if outer else .0014, 3, root, rot=M)
+    # 兩側菱形格紋（照實車）：外排四顆是保桿往內長出的尖角，外側漸漸沒入漆面；中排、內排浮在黑底上，圓角、下緣斜面較寬
+    KP = .00259
+    sm_ = lambda a, b, v: np.clip((v - a) / (b - a), 0, 1) ** 2 * (3 - 2 * np.clip((v - a) / (b - a), 0, 1))
+    for i, (px, py) in enumerate(X.GEM):
+        kind = 0 if i < 4 else 1 if i < 7 else 2
+        wl, wr, h, r, top, bot = ((.0470, .0355, .0146, .0030, .0026, -.0160), (.0262, .0262, .0131, .0040, -.0012, -.0150), (.0202, .0202, .0110, .0036, -.0018, -.0150))[kind]
+        o_ = X.rs(np.array(rounded([(-wl, 0, .0004 if kind == 0 else r), (0, h, r), (wr, 0, r), (0, -h, r)], 0, True, 6)), .0016)
+        fade = sm_(-wl, -.10 * wl, o_[:, 0]) if kind == 0 else np.ones(len(o_))
+        rings = []
+        for sc, k_ in ((1, None), (1, .45), (.95, .78), (.84, 1), (.5, 1.04), (.18, 1.06)):
+            q = o_ * sc + [0, h * .34 * min(1 - sc, .16)]                  # 頂面往上偏：下緣斜面較寬
+            fd = sm_(-wl, -.10 * wl, q[:, 0]) if kind == 0 else fade
+            if k_ is None:
+                d = -.0012 + (bot + .0012) * sm_(-.12 * wl, .10 * wr, o_[:, 0]) if kind == 0 else np.full(len(o_), bot)
+            elif kind == 0:
+                d = .0002 + (top - .0002) * fd * k_
+            else:
+                d = top - .0062 * (1 - min(k_, 1)) + .0004 * max(k_ - 1, 0) * 10
+            u = X.bf(np.stack([px + q[:, 0] / KP, py - q[:, 1] / KP], 1))
+            rings.append([tuple(v) for v in X.BELT.f(u) + X.BELT.normal(u) * np.broadcast_to(d, len(o_))[:, None]])
+        o = loft(f'菱形格紋{i}左', rings, '漆面', parent=root, angle=38)
         mirror(o, f'菱形格紋{i}右', root)
     # 車牌下方的黑色梯形飾蓋、車牌框
     ring = [[(fx(y, z, .004) - q, y, z) for y, q in ((-w, 0), (-w * .5, 0), (0, 0), (w * .5, 0), (w, 0), (w, .04), (-w, .04))] for z, w in ((.372, .121), (.378, .126), (.420, .133), (.466, .139))]
@@ -229,28 +263,83 @@ def front(P):
     # 車標
     p = X.HOOD.inv((1, 2), [(0, .772)])
     emblem('前車標', X.HOOD.f(p)[0], X.HOOD.normal(p)[0], (0, 1, 0), .058, root)
-    # 近燈：上方三格方形 LED、下方一條小燈，外框下緣有亮黑棚架
-    def lampbox(name, px, py, w, h, dep, m, r=.003, dx=0):
-        q = X.bf([(px, py)])
-        c, n = X.BELT.f(q)[0], X.BELT.normal(q)[0]
-        n = np.array([n[0], n[1], 0]) / math.hypot(n[0], n[1])
-        c = c - n * .030
-        d = np.array([1, .16, 0]) / math.hypot(1, .16)
-        M = frame(Vector(c) + Vector(d) * dx, (-d[1], d[0], 0), d)
+    # ---- 車頭兩側黑飾板（照實車近照）----
+    def loop(poly, off, h, step=1.6):
+        """正面照像素輪廓往外推 off 像素，貼著車身曲面、離表面 h 公尺"""
+        q = X.rs(np.array(rounded(poly, closed=True)), step)
+        t = np.roll(q, -1, 0) - np.roll(q, 1, 0)
+        n_ = np.stack([t[:, 1], -t[:, 0]], 1) / (np.linalg.norm(t, axis=1)[:, None] + 1e-9)
+        if np.sum(q[:, 0] * np.roll(q[:, 1], -1) - np.roll(q[:, 0], -1) * q[:, 1]) < 0:
+            n_ = -n_
+        u = X.bc(q + n_ * off)
+        return q, X.BELT.f(u) + X.BELT.normal(u) * np.broadcast_to(h, len(q))[:, None]
+
+    def rim(name, poly, prof, m, **k):
+        o = loft(name + '左', [[tuple(v) for v in loop(poly, a, h)[1]] for a, h in prof], m, cap=False, parent=root, **{'angle': 38, **k})
+        return mirror(o, name + '右', root)
+
+    def pane(name, poly, h, m, dome=0):
+        """順著車身弧度的一片面：燈殼、亮條"""
+        c = np.array([p[:2] for p in poly], float).mean(0)
+        R = []
+        for k_ in (1, .75, .5, .25, .04):
+            u = X.bc(c + (X.rs(np.array(rounded(poly, closed=True)), 1.6) - c) * k_)
+            R.append([tuple(v) for v in X.BELT.f(u) + X.BELT.normal(u) * (h + dome * (1 - k_ * k_))])
+        o = loft(name + '左', R, m, parent=root, angle=60)
+        return mirror(o, name + '右', root)
+
+    def line(name, pts, h, r, m, seg=8):
+        u = X.bc(X.rs(np.array(rounded(pts, closed=False)), 2, False))
+        o = tube(name + '左', [tuple(v) for v in X.BELT.f(u) + X.BELT.normal(u) * h], r, m, seg, parent=root)
+        return mirror(o, name + '右', root)
+    # 燈室外框：亮黑厚邊＋往內收的側壁
+    rim('燈室外框', X.LAMP, ((3.6, -.0075), (2.9, -.0035), (1.4, -.0015), (.2, -.0030), (-.3, -.0090), (-1.2, -.0450)), '亮黑')
+    # 下緣棚架：往內上斜的檯面、前緣唇邊、唇上一道亮線
+    LIP = [(12.6, 341.6), (60, 348.6), (102.5, 354)]
+    R = []
+    for dy, h in ((0, -.0030), (-2.2, -.0050), (-6.4, -.0420)):
+        u = X.bc(X.rs(np.array(LIP) + [0, dy], 3, False))
+        R.append([tuple(v) for v in X.BELT.f(u) + X.BELT.normal(u) * h])
+    mirror(loft('燈室檯面左', R, '亮黑', cap=False, closed=False, parent=root, angle=30), '燈室檯面右', root)
+    line('燈室棚架', LIP, -.0008, .0036, '亮黑', 10)
+    line('燈室棚架亮線', [(x, y + .9) for x, y in LIP], .0016, .0011, '燻銀')
+    # 近燈模組：獨立透明燈殼、上排四格、下排細燈、右側反光片。整排平行於轉角的弦，斜看才不會有幾格被吃掉
+    SHELL = [(19.5, 315.2, 4), (66, 318, 3), (83, 332, 4), (79.5, 342, 3), (19, 336.4, 3)]
+    rim('近燈殼框', SHELL, ((1.5, -.0220), (1.3, -.0125), (.4, -.0112), (-.3, -.0125), (-.5, -.0400)), '亮黑')
+    pane('近燈殼罩', SHELL, -.0135, '燈罩', .0012)
+    A_, B_ = X.BELT.f(X.bc([(29, 326), (62, 327)]))
+    t_ = np.array([A_[0] - B_[0], A_[1] - B_[1], 0])
+    span = float(np.linalg.norm(t_))
+    t_ = t_ / span
+    d_ = np.array([t_[1], -t_[0], 0])
+    M_ = X.BELT.f(X.bc([(45, 326)]))[0]
+
+    def cell(name, a, dz, w, h, dep, m, r=.003, dx=0):
+        """a：沿弦的位置（外正內負，公尺）；dz：高度；dx：往外"""
+        c = Vector(M_ + t_ * a + d_ * (dx - .034) + [0, 0, dz])
+        M = frame(c, tuple(t_), tuple(d_))
         o = box(name + '左', (0, 0, 0), (w, h, dep), m, r, rot=M, parent=root)
         mirror(o, name + '右', root)
-    lampbox('近燈座', 53, 324.5, .100, .037, .030, '亮黑', .004)
-    for i in range(3):
-        lampbox(f'近燈格{i}', 43.5 + 9.6 * i, 324.0 + .5 * i, .0225, .0235, .006, '近燈', .002, .0165)
-    lampbox('近燈下座', 51, 337.0, .078, .017, .026, '亮黑', .003)
-    lampbox('近燈下格', 51, 337.0, .062, .0085, .006, '近燈', .0015, .0145)
-    q = X.bf([(23, 343.2), (32, 344.6), (60, 347.6), (84, 350.2), (101, 352)])
-    e = tube('燈室棚架左', [tuple(a + b * .001) for a, b in zip(X.BELT.f(q), X.BELT.normal(q))], .0052, '亮黑', 10, parent=root)
-    mirror(e, '燈室棚架右', root)
-    q = X.bf([(59, 359)])
-    c, n = X.BELT.f(q)[0], X.BELT.normal(q)[0]
-    e = lathe('前角雷達左', [(0, .001), (.0085, .001), (.0098, 0)], '霧黑', 20, Matrix.Translation(Vector(c) - Vector(n) * .005) @ Vector((0, 1, 0)).rotation_difference(Vector(n)).to_matrix().to_4x4(), root)
-    mirror(e, '前角雷達右', root)
+    cell('近燈座', 0, .002, span + .014, .030, .012, '燻銀', .004)
+    pt = span / 4
+    for i in range(4):
+        a = pt * (1.5 - i)
+        cell(f'近燈格{i}', a, .002, pt * .86, .0225, .006, '近燈', .002, .0070)
+        for k_ in (-1, 1):                                        # 每格左右各一片細反射稜
+            cell(f'近燈稜{i}{k_}', a + pt * .21 * k_, .002, .0011, .0225, .003, '燻銀', 0, .0112)
+    cell('近燈隔板', -.004, -.0190, span + .030, .0040, .024, '亮黑', .001)
+    cell('近燈下格', .002, -.0270, span * .62, .0060, .006, '近燈', .0015, .003)
+    cell('近燈側反光', -span / 2 - .022, -.012, .0130, .0150, .004, '燻銀', .003)
+    # 棚架下方的圓形雷達
+    u = X.bc([(58.8, 358.4)])
+    c, n = X.BELT.f(u)[0], X.BELT.normal(u)[0]
+    M = Matrix.Translation(Vector(c) - Vector(n) * .0060) @ Vector((0, 1, 0)).rotation_difference(Vector(n)).to_matrix().to_4x4()
+    for nm, prof, m in (('環', [(.0074, .0004), (.0080, .0014), (.0094, .0014), (.0101, 0)], '燻銀'), ('心', [(0, .0004), (.0074, .0004)], '霧黑')):
+        mirror(lathe(f'前角雷達{nm}左', prof, m, 28, M, root), f'前角雷達{nm}右', root)
+    # 下方導風片：亮黑外框、內凹底、一條亮條，左下角金屬亮邊
+    rim('導風片框', X.SLOT, ((1.0, -.0080), (.7, -.0002), (-.4, .0012), (-2.0, .0002), (-3.2, -.0060), (-3.5, -.0130)), '亮黑')
+    pane('導風片亮條', [(47, 431.4), (69, 434.6), (68, 436.4), (47, 433.2)], -.0105, '燻銀')
+    line('導風片亮邊', [(22.2, 432), (22.2, 437.8, 1.8), (40.5, 439.4)], -.0012, .0013, '鍍鉻')
 
 
 def emblem(name, o, n, right, r, parent):
@@ -276,9 +365,13 @@ def rear(P):
     x, n = bx_(0, .785)
     tl = math.degrees(math.atan2(n[2], -n[0]))
     o0, nv = Vector((x, 0, .785)), Vector((n[0], 0, n[2])).normalized()
-    box('後牌座', o0 + nv * .002, (.018, .390, .170), '霧黑', .006, rot=rot('Y', tl), parent=lid)
-    box('後牌', o0 + nv * .0135, (.004, .380, .160), '車牌', .006, rot=rot('Y', tl), parent=lid)
-    text('後牌字', 'ES 300h', .098, '車牌字', frame(o0 + nv * .0158, (0, -1, 0), nv), .0006, lid, font=FONT, sx=.86)
+    # 車殼是弧面：取車牌範圍內最凸的高度，車牌剛好浮在上面，不會被蓋住也不會太厚
+    gy, gz = np.meshgrid(np.linspace(0, .195, 14), np.linspace(-.086, .086, 14))
+    q = X.BELT.f(X.BELT.inv((1, 2), np.stack([gy.ravel() + .001, .785 + gz.ravel()], 1), lambda g: g[:, 0] < -2.0))
+    hp = max(0., float(((q - np.array(o0)) @ np.array(nv)).max()))
+    box('後牌座', o0 + nv * (hp - .006), (.014, .388, .168), '霧黑', .006, rot=rot('Y', tl), parent=lid)
+    box('後牌', o0 + nv * (hp + .0025), (.004, .380, .160), '車牌', .006, rot=rot('Y', tl), parent=lid)
+    text('後牌字', 'ES 300h', .098, '車牌字', frame(o0 + nv * (hp + .0048), (0, -1, 0), nv), .0006, lid, font=FONT, sx=.86)
     x, n = bx_(0, .905)
     box('後鏡頭座', (x + .002, 0, .898), (.05, .26, .022), '亮黑', .008, parent=lid)
     lathe('後鏡頭', [(0, .006), (.007, .004), (.009, 0), (.009, -.01)], '亮黑', 20, Matrix.Translation((x - .020, .03, .892)) @ rot('Z', 90), lid)
@@ -478,12 +571,21 @@ def cowl(P):
         pts = []
         for t in np.linspace(0, 1, 16):
             y = y0 + (y1 - y0) * t
-            q = X.GREEN.inv((0, 1), [(1.075 - .05 * t - .20 * (abs(y) / .8) ** 2.2, abs(y))])
+            q = X.GREEN.inv((0, 1), [(1.139 - .010 * t - .22 * (abs(y) / .865) ** 2.2, abs(y))])
             v, n = X.GREEN.f(q)[0], X.GREEN.normal(q)[0]
             if y < 0:
                 v, n = v * [1, -1, 1], n * [1, -1, 1]
-            pts.append(tuple(v + n * .010))
+            pts.append(tuple(v + n * .007))
         tube(f'雨刷{i}', pts, .0055, '霧黑', 8, parent=root, flat=(.7, 1.2))
+        # 支臂：從蓋板的轉軸斜著搭到刷片中段，實車從引擎蓋後緣只露出這一小截
+        yb = y0 - .045
+        piv = Vector((1.150 - .22 * (abs(yb) / .865) ** 2.2 - .012, yb, 1.083 - .026 * (abs(yb) / .865) ** 2 - .004))
+        mid = Vector(pts[8])
+        up_ = Vector((.35, 0, 1)).normalized()
+        tube(f'雨刷支臂{i}', [piv + up_ * .010, piv.lerp(mid, .25) + up_ * .017, piv.lerp(mid, .7) + up_ * .015, mid + up_ * .009], [.0085, .0075, .0058, .0050], '霧黑', 10, parent=root, flat=(1.3, .7))
+        lathe(f'雨刷轉軸{i}', [(0, .016), (.009, .0155), (.0115, .012), (.0125, 0), (.0125, -.006)], '霧黑', 20, Matrix.Translation(piv), root)
+    for i, y in enumerate((.30, -.30)):                            # 噴水頭
+        box(f'噴水頭{i}', (1.150 - .22 * (abs(y) / .865) ** 2.2 - .016, y, 1.083 - .026 * (abs(y) / .865) ** 2 - .002), (.016, .024, .009), '霧黑', .003, parent=root)
 
 
 def fuel(P):

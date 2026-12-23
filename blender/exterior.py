@@ -32,6 +32,39 @@ def bs(pts, patch=BELT):
     return _iter(patch, conv, (0, 2), m)
 
 
+# 進氣壩兩側菱形的中心（官網正面照像素）：外排 4、中排 3、內排 4
+GEM = [(147.4, 425.9), (137.9, 442.1), (127.8, 458.5), (118.0, 474.4), (161.4, 435.3), (151.9, 451.3), (142.5, 467.0), (178.4, 427.2), (168.0, 444.7), (158.0, 460.8), (147.9, 475.4)]
+
+
+# 車頭兩側黑飾板：燈室開口、下方導風片（官網正面照像素；第三個數字是圓角）
+LAMP = [(15.5, 318.5, 4), (21.5, 311.8, 4), (69, 314.5, 2), (107.5, 342.6, 2), (102.5, 352.4, 1.5), (60, 347.2), (14.5, 340.2, 1.5)]
+SLOT = [(23, 418.3, 1.5), (50, 420.8), (87, 426, 1.5), (72, 442, 3), (40, 438.2), (23, 437, 2)]
+# 飾板外側邊（官網側視圖像素），正面照裡落在 x = 10.5
+EDGE = [(1030.6, 231), (1029.6, 244), (1026.6, 270), (1021.2, 298), (1018.4, 312.6)]
+
+# 車側黑飾條的外緣、內緣（官網側視圖像素，兩條的折點一一對應）
+TRIM_O = [(788.2, 205.4), (727.5, 288.2, 10), (472.5, 288.4, 16), (417, 311.8), (397, 312.3)]
+TRIM_I = [(778.5, 204.4), (720.8, 277.8, 9), (456.5, 282.4, 16), (412, 301.1), (396.5, 307.6)]
+
+
+def trim_pieces():
+    """黑飾條沿車門縫切成三段：[(部位, 外緣, 內緣, 稜線位置)]，外緣與內緣是曲面參數"""
+    O, I = rounded(TRIM_O, seg=14), rounded(TRIM_I, seg=14)
+    k = np.arange(len(O))
+    at = lambda L, t: np.stack([np.interp(t, k, L[:, 0]), np.interp(t, k, L[:, 1])], 1)
+    tx = lambda L, x: float(np.interp(-x, -L[:, 0], k))
+    ln = np.linalg.norm(np.diff(O, axis=0), axis=1)
+    knots = np.concatenate([a + np.linspace(0, 1, max(1, int(l / 7)) + 1)[:-1] for a, l in zip(k, ln)] + [[k[-1]]])
+    cuts = [(0, 0), *[((tx(O, x + d), tx(I, x + d))) for x, d in ((578.6, .4), (578.6, -.4), (411.3, .4), (411.3, -.4))], (k[-1], k[-1])]
+    out = []
+    for z, a, b in (('前門', cuts[0], cuts[1]), ('後門', cuts[2], cuts[3]), ('車身', cuts[4], cuts[5])):
+        t = np.concatenate([[a[0]], knots[(knots > a[0] + .02) & (knots < b[0] - .02)], [b[0]]])
+        f = (t - a[0]) / (b[0] - a[0])
+        ti = np.clip(t + (a[1] - a[0]) * (1 - f) + (b[1] - b[0]) * f, 0, k[-1])
+        out.append((z, bs(at(O, t)), bs(at(I, ti)), np.interp(t, [0, 1, 15, 16, 31, 32], [.68, .67, .38, .36, .42, .45])))
+    return out
+
+
 def bf(pts, patch=BELT):
     """官網 ES 300h 正面照像素 → 曲面參數"""
     P = np.asarray(pts, float)
@@ -42,6 +75,17 @@ def bf(pts, patch=BELT):
         k = 2.59e-3 * (1 + (2.506 - x) / 12.2)
         return np.stack([(333 - P[:, 0]) * k, 1.0 + (211 - P[:, 1]) * k], 1)
     return _iter(patch, conv, (1, 2), m)
+
+
+def bc(pts):
+    """車頭黑飾板專用的正面照像素 → 曲面參數：靠近轉角時改用外側邊定位，避免斜看時變形"""
+    P = np.asarray(pts, float)
+    e = bs(EDGE)
+    q = bf(np.stack([np.maximum(P[:, 0], 40), P[:, 1]], 1))
+    o = np.argsort(e[:, 1])
+    ue = np.interp(q[:, 1], e[o, 1], e[o, 0])
+    k = np.minimum((P[:, 0] - 40) / 29.5, 0)
+    return np.stack([q[:, 0] + (ue - q[:, 0]) * -k, q[:, 1]], 1)
 
 
 def br(pts):
@@ -126,11 +170,11 @@ def build(root=None, cache=None):
     door_f = np.vstack([fd, db_f[1:-1], bl[::-1]])
     door_r = np.vstack([bl, db_r[1:-1], rd[::-1]])
     # 車側黑色飾條
-    up = [(652, 191.2), (740, 197.6), (779, 202.6), (740, 253), (728, 271, ), (715, 277), (700, 278.5), (580, 280), (480, 281.2), (455, 283.2), (438, 290.5), (392, 309)]
-    lo = [(424, 309), (464, 291.5), (482, 288), (710, 288), (727, 285.5), (735, 279), (746, 264), (790, 204.6), (740, 199.4), (652, 192.0)]
-    trim = bs(rs(rounded([(652, 191.2), (740, 197.6), (780, 202.4, 1), (729, 269, 9), (718, 277.6, 9), (580, 280, 0), (468, 281.4, 26), (392, 309, 0), (424, 309, 0), (472, 288.2, 14),
-                          (722, 287.8, 12), (735, 279, 8), (790.5, 204.4, 1), (740, 199.2, 0)], closed=True), 6))
-    inlay = bs(rs(rounded([(744, 251), (747.5, 251), (733, 273.5, 6), (722, 283.6, 9), (480, 285.4, 12), (440, 298), (446, 294), (478, 284.2, 12), (718, 282.3, 9), (730, 272, 6)], closed=True), 6))
+    trim = np.vstack([bs(rs(rounded(TRIM_I, seg=14), 6, False)), bs(rs(rounded(TRIM_O, seg=14), 6, False))[::-1]])
+    # 摺線上下各切一道，網格邊才會順著線走，不會變成鋸齒
+    cx = np.linspace(.925, .16, 60)
+    cz = lambda q: BELT.inv((0, 2), np.stack([cx, S.crease_z(cx) - q], 1), lambda g: g[:, 1] > .7)
+    folds = [np.vstack([cz(a), cz(b)[::-1]]) for a, b in ((-.0022, .0022), (.0022, .009), (.009, .020))]
     # 門把
     hf = bs(sm([(585, 192), (589, 188.8), (630, 189.9), (636, 192.4), (637, 197), (633, 200), (591, 199.6), (586, 197)], 60, True))
     hr = bs(sm([(371, 184), (374.5, 180.8), (417, 182.4), (421.5, 185.4), (422, 189), (418, 191.2), (377, 190.6), (372, 188)], 60, True))
@@ -140,17 +184,20 @@ def build(root=None, cache=None):
     head = bf(rs(rounded([(20, 250, 2), (27, 260, 6), (50, 269, 10), (94, 280, 5), (108, 274.6, 6), (124, 279, 8), (142, 301, 6), (160, 320, 5), (176, 326, 0), (120, 315.6, 0), (66, 304.6, 4), (31, 303, 7), (22, 284, 8)], closed=True), 4))
     drl = bf(rs(rounded([(22.5, 262, 1), (31, 270, 5), (60, 278.5), (121, 293, 0), (109.5, 281, 0), (118, 281.8, 0), (141, 303.6, 0), (90, 292), (58, 284.2), (31, 276.4, 5), (24, 269, 2)], closed=True), 3))
     turn = bf(rs(rounded([(27, 280, 2), (46, 287.4), (43, 291, 0), (100, 301.4), (146, 309.8, 0), (149, 312.4, 0), (100, 305.4), (52, 298.6), (34, 295, 2)], closed=True), 3))
-    bi = bs([(1031, 229), (1028, 244), (1024, 270), (1020, 298), (1018.5, 312.6)])
-    fang_in = bf(rs(rounded([(70, 309.5), (113, 341.5, 5), (100, 355.5, 6), (50, 419), (42, 434), (28, 468)], closed=False), 5, False))
-    fang_top = bf(np.array([(22, 309), (40, 308.4), (58, 308.2)]))
-    fang = np.vstack([bi[::-1], fang_top, fang_in])
-    lampbox = bf(rs(rounded([(19, 311.5, 3), (74, 315.5, 3), (93, 336, 4), (100, 349.6, 2), (60, 345.4), (19, 341, 3)], closed=True), 4))
-    slot = bf(rs(rounded([(30, 419), (50, 421.2), (87, 428, 2), (74, 440.5, 3), (30, 436.5)], closed=True), 5))
+    fang_in = bc(rs(rounded([(70, 306), (114.2, 340.8, 4), (104.5, 355, 5), (50, 419), (41, 436), (26.5, 468)], closed=False), 5, False))
+    fang = np.vstack([bs(EDGE)[::-1], bc([(12.4, 312.6), (15.6, 309), (20.5, 306.2), (30, 303.4), (48, 302.8)]), fang_in])
+    lampbox = bc(rs(rounded(LAMP, closed=True), 2.5))
+    crease = bf([(87.6, 427.4), (104, 429), (121, 430.8)])       # 導風片尖端往外延伸的細摺線
+    slot = bc(rs(rounded(SLOT, closed=True), 3))
     radar = bf(rs(rounded([(131, 364, 4), (163, 365, 4), (153, 390, 4), (119, 389, 4)], closed=True), 3))
     sonar = bf([(200.5 + 4 * math.cos(t), 366.5 + 4 * math.sin(t)) for t in np.linspace(0, 2 * math.pi, 25)[:-1]])  # 前雷達
     slit = bf(rs(rounded([(333, 338.2), (230, 336), (186, 333.4), (170, 333, 2), (190, 349, 6), (240, 350.4), (333, 351.4)], closed=False), 5, False))
     slit[0, 0] = slit[-1, 0] = -.01
-    zig = [(154, 419.4), (162.9, 425.9), (144.5, 433.8), (153.4, 442.1), (134, 450), (143, 458.5), (124.3, 466.5), (133.5, 475), (118.3, 480.3)]  # 沿最外排菱形的內側
+    # 保桿內緣就是最外排四顆菱形的內半邊：尖角往內、兩顆之間黑底往外凹
+    zig = [(149.6, 421)]
+    for n_, (px, py) in enumerate(GEM[:4]):
+        zig += ([(px - .4, py - 5.0)] if n_ else []) + [(px + 12.4, py), (px - .4, py + 5.0)]
+    zig += [(118.3, 480.3)]
     grille = np.vstack([bf([(333, 421), (290, 421), (240, 421), (191, 421)]), bf(zig), bf([(150, 481), (200, 481.6), (260, 482.2), (333, 482.5)])])
     grille[0, 0] = grille[-1, 0] = -.01
     mesh = np.vstack([bf([(191, 421)]), bf(zig), bf([(136, 480.7), (154.6, 481), (166, 461.4), (177.5, 441.5)])])
@@ -170,8 +217,11 @@ def build(root=None, cache=None):
     lamp = np.vstack([br(np.stack([np.linspace(-.01, .385, 18), np.full(18, zm)], 1)), br(np.stack([np.linspace(.425, .74, 16), np.full(16, zt)], 1)), bs(side),
                       br(np.stack([np.linspace(.74, -.01, 34), np.full(34, zb)], 1))])
     lamp[0, 0] = lamp[-1, 0] = S.UMAX + .01
-    chrome = np.vstack([br(np.stack([np.linspace(-.01, .392, 18), np.full(18, zm + .0045)], 1)), br(np.stack([np.linspace(.380, -.01, 18), np.full(18, zm)], 1))])
-    chrome[0, 0] = chrome[-1, 0] = S.UMAX + .01
+    lipline = br(np.stack([np.linspace(-.01, .425, 30), np.full(30, zt)], 1))   # 尾蓋下緣的細縫；縫與燈之間是車身色斜面
+    lipline[0, 0] = S.UMAX + .01
+    # 直立燈往上延伸的摺線：網格邊順著線走
+    fz = np.linspace(.755, .93, 26)
+    finfold = [uz([(float(S.fin_u(z)) + a, z) for z in fz] + [(float(S.fin_u(z)) + b, z) for z in fz[::-1]]) for a, b in ((-.012, -.004), (-.004, .004), (.004, .012))]
     red = br(np.vstack([np.stack([np.linspace(.138, ys - .008, 28), np.full(28, .9520)], 1), np.stack([np.linspace(ys - .008, .138, 28), np.full(28, .9458)], 1)]))
     r0 = br([(ys + .009, .9745), (ys + .009, .9685), (ys + .009, .9515), (ys + .009, .9450)])
     red_a = np.vstack([r0[:1], bs(rs(np.array([(134, 179.6), (149.0, 179.8), (147.6, 181.0), (134, 180.9)]), 2, False)), r0[1:2]])
@@ -203,15 +253,15 @@ def build(root=None, cache=None):
     rlow[-1, 0] = S.UMAX + .01
     rlowz = np.vstack([rlow, [[S.UMAX + .01, -.05], [rlow[0, 0], -.05]]])
     sill = np.vstack([bs([(812, 314.6), (785, 313.6), (680, 312.6), (578, 312.2), (411, 312.2), (396, 312.2)])])
-    sillz = np.vstack([[[sill[0, 0] - .03, sill[0, 1]]], sill, [[sill[-1, 0] + .03, sill[-1, 1]], [sill[-1, 0] + .03, -.05], [sill[0, 0] - .03, -.05]]])
+    sillz = np.vstack([[[sill[0, 0] - .12, sill[0, 1]]], sill, [[sill[-1, 0] + .03, sill[-1, 1]], [sill[-1, 0] + .03, -.05], [sill[0, 0] - .12, -.05]]])
     seam_r = bs(sm([(181, 190.5), (186, 197.6), (222, 215.8), (262, 236)], 30))
     qline = bs(sm([(396, 312), (398, 309)], 6))
 
-    regions = [('漆面', None), ('下飾', lipz), ('下飾', sillz), ('下飾', rlowz), ('黑飾板', band), ('立燈', vlamp), ('立燈紅', vred), ('立燈腳', vfoot),
-               ('飾條', trim), ('飾條線', inlay), ('門把槽', sf), ('門把槽', sr), ('頭燈', head), ('日行燈', drl), ('方向燈', turn), ('前黑飾', fang), ('燈室', lampbox), ('側導風', slot),
-               ('孔', slit), ('孔', grille), ('網格底', mesh), ('尾燈亮線', chrome), ('尾燈', lamp), ('尾燈紅', red), ('尾燈紅', red_a), ('尾燈紅', red_b), ('尾燈黃', amber), ('孔', arch[0]), ('孔', arch[1])]
+    regions = [('漆面', None), *[('漆面', f) for f in folds + finfold], ('下飾', lipz), ('下飾', sillz), ('下飾', rlowz), ('黑飾板', band), ('立燈', vlamp), ('立燈紅', vred), ('立燈腳', vfoot),
+               ('飾條', trim), ('門把槽', sf), ('門把槽', sr), ('前黑飾', fang), ('燈室', lampbox), ('側導風', slot), ('頭燈', head), ('日行燈', drl), ('方向燈', turn),
+               ('孔', slit), ('孔', grille), ('網格底', mesh), ('尾燈', lamp), ('尾燈紅', red), ('尾燈紅', red_a), ('尾燈紅', red_b), ('尾燈黃', amber), ('孔', arch[0]), ('孔', arch[1])]
     gaps = [(rs(fd, .012, False), GAP, False), (rs(bl, .012, False), GAP, False), (rs(rd, .012, False), GAP, False), (rs(np.vstack([db_f, db_r[1:]]), .015, False), GAP, False),
-            (hf, .0046, True), (hr, .0046, True), (seam_f, .0026, False), (hood_s, GAP, False), (radar, .0018, True), (sonar, .0014, True), (seam_r, .0026, False),
+            (hf, .0046, True), (hr, .0046, True), (seam_f, .0026, False), (hood_s, GAP, False), (radar, .0018, True), (sonar, .0014, True), (crease, .0010, False), (seam_r, .0026, False), (lipline, .0022, False),
             (np.vstack([lid_s, lid[len(lid_s):-1]]), GAP, False)]
     zones = [('前門', door_f), ('後門', door_r), ('尾蓋', lid)]
     P['側'] = _zoned(BELT, regions, gaps, zones, .024)
@@ -271,6 +321,14 @@ def build(root=None, cache=None):
     if cache:
         pack(fn, P)
     return P
+
+
+def fold_line():
+    """前門摺線下緣的陰影：(點, 法線, 每點寬度)，靠飾條最寬，往門把漸細"""
+    x = np.linspace(.900, .20, 48)
+    at = lambda q: BELT.inv((0, 2), np.stack([x, S.crease_z(x) - q], 1), lambda g: g[:, 1] > .7)
+    t = (x[0] - x) / (x[0] - x[-1])
+    return BELT.f(at(.0035)), BELT.normal(at(.018)), .0095 * (1 - t) ** .75 + .0004
 
 
 def seam_xyz(patch, L, w, closed):

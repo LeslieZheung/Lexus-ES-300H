@@ -36,7 +36,7 @@ def materials(tx):
     mat('內裝軟質', (.046, .049, .055), .66, spec=.32)
     mat('方向盤皮', (.060, .062, .067), .50, spec=.4)
     mat('鞍座灰', (.115, .118, .125), .46, .15, spec=.4)
-    mat('儀表麂皮', (.120, .120, .124), .88, spec=.2)
+    mat('儀表麂皮', (.270, .270, .274), .58, spec=.35)
     mat('格紋', (.2, .2, .2), .5)
     mat('門飾板', (.72, .71, .67), .55, spec=.35)
     mat('標示藍', (.05, .22, .60), .5, emit=(.15, .5, 1), power=.8)
@@ -212,20 +212,45 @@ def dash(par):
     P = rounded([(yc + a * .955, .960 + (b - .960) * .90) for a, b in tr], .012, True)
     me = Part([(x0 - .0012, a, b) for a, b in P], [tuple(range(len(P)))], [(-1, 0, 0)] * len(P))
     obj('儀表螢幕', me, '儀表', par, '車室', uv=lambda co: np.stack([(yc + .172 - co[:, 1]) / .344, (co[:, 2] - .906) / .104], 1))
-    # 儀表周圍的麂皮飾板與左側銀色輪廓線
-    pn = []
-    for t in np.linspace(0, 1, 34):
-        a = math.pi * t
-        pn.append((yc + .206 * math.copysign(abs(math.cos(a)) ** .55, math.cos(a)), .906 + .116 * abs(math.sin(a)) ** .62))
-    prism('儀表飾板', pn, x0 + .004, x0 + .012, '儀表麂皮', 'yz', 0, **k)
-    tube('儀表銀線', [(x0 - .012 + .0002 * i, y, z) for i, (y, z) in enumerate(pn[1:20])], .0016, '內裝銀', 6, **k)
+    # 儀表周圍的淺灰大飾板：下緣高過左出風口、往車門側延伸，外圈一條銀線（照實車）
+    dx_ = lambda y: -.055 * (abs(y) / .775) ** 3
+    face = lambda z: float(np.interp(z, [.930, .985, 1.030], [.655, .640, .665]))
+    out_ = np.array(rounded([(-.205, .900), (-.222, .935), (-.205, .992), (-.150, 1.024), (.150, 1.024), (.212, 1.006), (.285, .982), (.306, .952), (.292, .9410), (.206, .9400), (.190, .900)], .010, True))
+    in_ = np.array(rounded([(a_ * .985, .960 + (b_ - .960) * .97) for a_, b_ in tr], .013, True))
+
+    def ray(poly, th, c=(0, .958)):
+        d = np.array([math.cos(th), math.sin(th)])
+        best = 0
+        for p, q in zip(poly, np.roll(poly, -1, 0)):
+            p, q = p - c, q - c
+            e_ = q - p
+            den = d[0] * e_[1] - d[1] * e_[0]
+            if abs(den) > 1e-12:
+                r_, u_ = (p[0] * e_[1] - p[1] * e_[0]) / den, (p[0] * d[1] - p[1] * d[0]) / den
+                if r_ > 0 and -1e-9 <= u_ <= 1 + 1e-9:
+                    best = max(best, r_)
+        return best
+    th = np.unique(np.concatenate([np.linspace(-math.pi, math.pi, 120, endpoint=False), np.arctan2(out_[:, 1] - .958, out_[:, 0]), np.arctan2(in_[:, 1] - .958, in_[:, 0])]))
+    ro, ri = np.array([ray(out_, t) for t in th]), np.array([ray(in_, t) for t in th])
+
+    def pt_(i, k, d=0):
+        r_ = ri[i] + (ro[i] - ri[i]) * k
+        y, z = yc + r_ * math.cos(th[i]), .958 + r_ * math.sin(th[i])
+        yo, zo = yc + ro[i] * math.cos(th[i]), .958 + ro[i] * math.sin(th[i])
+        return ((x0 - .0015) * (1 - k) + (face(zo) + dx_(yo) - .008) * k + d, y, z)
+    ids = range(len(th))
+    loft('儀表飾板', [[pt_(i, 1, .024) for i in ids]] + [[pt_(i, k_) for i in ids] for k_ in (1, .97, .75, .5, .25, .03, 0)] + [[pt_(i, 0, .016) for i in ids]], '儀表麂皮', cap=False, angle=35, **k)
+    side_ = [i for i in ids if ro[i] * math.cos(th[i]) > .150]
+    tube('儀表銀線', [pt_(i, 1, -.0010) for i in side_], .0017, '內裝銀', 6, **k)
+    # 遮罩：平頂梯形，左肩往下順到飾板外緣
+    hp = np.array(rounded([(-.238, .962), (-.207, 1.014), (-.150, 1.054), (.150, 1.054), (.220, 1.026), (.288, .996)], .030, False))
+    ln_ = np.concatenate([[0], np.cumsum(np.linalg.norm(np.diff(hp, axis=0), axis=1))])
     hd = []
-    for t in np.linspace(0, 1, 40):
-        a = math.pi * (1.02 * t - .01)
-        y = yc + .232 * math.copysign(abs(math.cos(a)) ** .55, math.cos(a))
-        z = .912 + .134 * abs(math.sin(a)) ** .62
-        yi, zi = yc + (y - yc) * .86, .912 + (z - .912) * .84
-        hd.append([(.560 + .020 * (1 - math.sin(max(0, min(math.pi, a)))), yi, zi), (.553 + .02 * (1 - math.sin(max(0, min(math.pi, a)))), (y + yi) / 2, (z + zi) / 2 + .003), (.562, y, z), (.74, y * .98 + yc * .02, z - .004), (.70, yi, zi - .002)])
+    for t in np.linspace(0, 1, 48):
+        y, z = yc + np.interp(t * ln_[-1], ln_, hp[:, 0]), float(np.interp(t * ln_[-1], ln_, hp[:, 1]))
+        yi, zi = yc + (y - yc) * .925, .925 + (z - .925) * .82
+        xf = .574 + .020 * abs(2 * t - 1) ** 3 + .6 * dx_(y)
+        hd.append([(xf + .008, yi, zi), (xf, (y + yi) / 2, (z + zi) / 2 + .003), (xf + .010, y, z), (.76 + dx_(y), yc + (y - yc) * .98, z - .006), (.70 + dx_(y), yi, zi - .002)])
     loft('儀表遮罩', hd, '內裝軟質', cap=False, angle=50, **k)
     # 抬頭顯示器開口
     box('抬頭顯示器', (.80, .385, 1.0665), (.13, .20, .004), '內裝亮黑', .0018, **k)
@@ -440,7 +465,7 @@ def door_card(z, L, P):
     if front:
         T = [(.91, .968), (.66, .958), (.42, .930), (.22, .885), (.06, .838), (-.12, .800), (-.13, .772), (.20, .776), (.60, .786), (.91, .800)]
     else:
-        T = [(-.42, .912), (-.60, .922), (-.82, .922), (-1.00, .908), (-1.03, .870), (-1.00, .832), (-.70, .826), (-.45, .826), (-.36, .850)]
+        T = [(-.475, .908), (-.62, .920), (-.82, .922), (-1.00, .908), (-1.03, .870), (-1.00, .832), (-.70, .826), (-.51, .826), (-.435, .848)]
     i_ = 6 if front else 5
     Ts = np.vstack([smooth(T[:i_], 44, False), smooth(T[i_:], 30, False)])
     trim = B.inv((0, 2), resample(Ts, .016, True), mask)
@@ -517,6 +542,12 @@ def door_card(z, L, P):
     xsn = .62 if front else -.40
     parts.append(lathe(f'左{z}_喇叭', [(0, .004), (.070, .0035), (.080, 0), (.080, -.01)], '內裝深色', 48, Matrix.Translation((xsn, ya(xsn) - .084, .545)) @ rot('X', 180), parent=par, collection='車室'))
     parts.append(box(f'左{z}_置物槽', (.13 if front else -.72, ya(.13 if front else -.72) - .098, .470), (.55 if front else .40, .050, .115), '內裝深色', .018, 3, parent=par, collection='車室'))
+    if not front:                                # 前上角的梯形喇叭網
+        xc, zc_ = -.352, .866
+        y = lambda x: float(B.f(B.inv((0, 2), [(x, zc_)], mask))[0, 1])
+        M = Matrix.Translation((xc, y(xc) - .1015, zc_)) @ rot('Z', math.degrees(math.atan2(y(xc + .05) - y(xc - .05), .1)))
+        for nm, k_, d0, m in (('框', 1, -.0030, '內裝深色'), ('網', .90, -.0042, '格紋')):
+            parts.append(prism(f'左{z}_高音{nm}', rounded([(a_ * k_, b_ * k_) for a_, b_ in ((-.062, .028), (.056, .028), (.046, -.028), (-.044, -.030))], .008, True), d0, .012, m, 'xz', .0008, rot=M, uv=planar((0, 2), .014), parent=par, collection='車室'))
     for o in parts:
         mirror(o, None, P['右' + z])
 

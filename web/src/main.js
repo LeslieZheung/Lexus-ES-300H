@@ -134,7 +134,8 @@ async function main() {
   const cur = parse(VIEW.全車), goal = { ...cur, tgt: cur.tgt.clone() }
   let tween = null, auto = null, aspect = 1, until = 0, shift = 0
   const wake = (ms = 700) => { until = Math.max(until, performance.now() + ms) }
-  const wide = f => { const k = clamp(1.5 / aspect, 1, 2.05); return 2 * Math.atan(Math.tan(f * Math.PI / 360) * (1 + (k - 1) * .72)) * 180 / Math.PI }
+  // 直立螢幕：車外視角把左右拍寬到整台車入鏡；車內只放寬一部分，免得變形
+  const wide = (f, inside) => { const k = clamp(1.5 / aspect, 1, inside ? 2.05 : 3.3); return 2 * Math.atan(Math.tan(f * Math.PI / 360) * (1 + (k - 1) * (inside ? .72 : .88))) * 180 / Math.PI }
   const off = (y, p) => new T.Vector3(Math.cos(p) * Math.cos(y), Math.sin(p), Math.cos(p) * Math.sin(y))
   function room(t, o, d) {                                         // 相機不會穿出牆外
     let m = d
@@ -164,7 +165,7 @@ async function main() {
     const o = off(cur.yaw, cur.pitch)
     if (cur.inside) { cam.position.copy(cur.tgt); cam.lookAt(cur.tgt.clone().sub(o)) }
     else { cam.position.copy(cur.tgt).addScaledVector(o, room(cur.tgt, o, cur.dist)); cam.lookAt(cur.tgt) }
-    cam.fov = clamp(cur.inside && aspect >= 1 ? cur.fov : wide(cur.fov), 12, 96)
+    cam.fov = clamp(cur.inside && aspect >= 1 ? cur.fov : wide(cur.fov, cur.inside), 12, 96)
     cam.setViewOffset(innerWidth, innerHeight, 0, -shift, innerWidth, innerHeight); cam.updateProjectionMatrix(); cam.updateMatrixWorld(); U.uPx.value.set(renderer.domElement.width, renderer.domElement.height)
   }
 
@@ -306,7 +307,7 @@ async function main() {
       const g = pivot[n], h = g.userData.home, i = AX.indexOf(n)
       if (i >= 0) U.uOpen.value[i] = o.value
       if (n === '尾蓋') g.rotation.y = o.value * 1.08
-      else if (n === '天窗') g.position.set(h.x - .50 * clamp(o.value * 1.4 - .4, 0, 1), h.y, h.z - .046 * clamp(o.value * 2.5, 0, 1))
+      else if (n === '天窗') { const a = clamp(o.value * 2.5, 0, 1), b = clamp(o.value * 1.4 - .4, 0, 1); g.position.set(h.x - .42 * b, h.y, h.z + .034 * a - .012 * b); g.rotation.y = .055 * a }   // 外滑式：先抬起，再沿車頂往後
       else if (i >= 0) g.rotation.z = (n[0] === '左' ? -1 : 1) * o.value * 1.08
     }
   }

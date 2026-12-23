@@ -229,7 +229,7 @@ def build(tx):
     pts = [(z + i * pitch, d) for i in range(n) for z, d in prof[:-1]]
     pts = [(z, d) for z, d in pts if z <= DH + .03]
     for (za, da), (zb, db) in zip(pts, pts[1:]):
-        S.add((X0 + .01 + da, dy, za), (0, -DW, 0), (db - da, 0, zb - za), 14, 1)
+        S.add((X0 + .01 + da, dy - DW, za), (0, DW, 0), (db - da, 0, zb - za), 14, 1)
     W.make('胡桃木牆', '胡桃木', g)
     for q, nm, m in ((B, '木牆底', '木底'), (C, '天花板', '天花板'), (S, '鐵捲門', '鐵捲門'), (F, '地坪', '地坪'), (J, '地坪縫', '地坪縫'), (L, '線燈', '線燈')):
         q.make(nm, m, g)

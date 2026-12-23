@@ -3,6 +3,6 @@
   "private": true,
   "version": "1.0.0",
   "type": "module",
-  "scripts": { "build": "node build.mjs", "test": "node test/smoke.mjs && node test/edge.mjs" },
+  "scripts": { "build": "node build.mjs", "test": "node test/smoke.mjs && node test/edge.mjs && node test/angles.mjs" },
   "devDependencies": { "rolldown": "1.3.4", "three": "0.187.0" }
 }
